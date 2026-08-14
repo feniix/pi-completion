@@ -11,15 +11,26 @@ No changes to pi itself are required.
 
 ## Install
 
+From npm after publishing:
+
 ```bash
-npm install -g pi-completion
+pnpm add -g pi-completion
+```
+
+From this local checkout for testing:
+
+```bash
+pnpm install
+pnpm run build
+pnpm add -g .
+pi-completion --version
 ```
 
 Then install the completion for your shell:
 
 ```bash
 pi-completion install bash     # edits ~/.bashrc
-pi-completion install zsh      # prints the file-write command for fpath
+pi-completion install zsh      # writes _pi to a writable fpath dir (or ~/.zfunc)
 pi-completion install pwsh     # edits $PROFILE
 ```
 
@@ -32,10 +43,14 @@ source <(pi-completion bash)
 # zsh (write the function file into a writable fpath dir, e.g. ~/.zfunc)
 pi-completion zsh > "${fpath[1]}/_pi"   # only if fpath[1] is user-writable
 
-# On NixOS/home-manager, fpath entries are read-only store paths. Create a
-# user dir and add it to fpath in your home.nix zsh.initContent instead:
-#   fpath+=(~/.zfunc)
-#   pi-completion zsh > ~/.zfunc/_pi
+# On NixOS/home-manager, fpath entries are read-only store paths. Run:
+pi-completion install zsh
+# Then configure Home Manager so ~/.zfunc is present before compinit:
+# programs.zsh.completionInit = ''
+#   fpath=("$HOME/.zfunc" $fpath)
+#   export PI_COMPLETION_VERSION="0.84.0"
+#   autoload -U compinit && compinit
+# '';
 
 # pwsh (current session only)
 pi-completion pwsh | Out-String | Invoke-Expression
@@ -53,7 +68,19 @@ pi-completion --help             Show help
 
 ## Using the pi extension
 
-Add `pi-completion` to your pi packages (`pi install npm:pi-completion`) and the extension will:
+For a one-run test from this checkout:
+
+```bash
+pi -e ./extension.ts
+```
+
+To register the local checkout as a persistent Pi package:
+
+```bash
+pi install "$PWD"
+```
+
+After publishing, install it from npm with `pi install npm:pi-completion`. The extension will:
 
 - Warn (in interactive/TUI contexts, at most 3 times) when `pi-completion` is **not installed**.
 - Warn when the installed completion spec is **older or newer** than your running pi agent.

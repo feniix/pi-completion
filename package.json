@@ -15,14 +15,6 @@
   "bin": {
     "pi-completion": "dist/cli.js"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "pi": {
     "extensions": [
       "./extension.ts"
@@ -30,19 +22,27 @@
   },
   "files": [
     "dist",
+    "src",
     "extension.ts",
     "README.md",
     "LICENSE"
   ],
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=0.84.0"
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",
+    "build:cli": "tsc -p tsconfig.build.json && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
+    "build": "pnpm run generate && pnpm run build:cli",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "check:drift": "node scripts/check-drift.mjs",
-    "prepublishOnly": "node scripts/generate.mjs"
+    "prepack": "pnpm run build"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "0.84.0",

@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * Runtime CLI: `pi-completion bash|zsh|pwsh|install|uninstall`.
  *
@@ -183,18 +184,21 @@ function install(shell: Shell): void {
 		// Prefer an existing *writable* fpath dir; otherwise create ~/.zfunc.
 		const writable = fpath.find(isWritableDir);
 		const dir = writable ?? join(homedir(), ".zfunc");
-		if (!writable) {
-			mkdirSync(dir, { recursive: true });
-		}
-		console.log(
-			`zsh completion is installed by writing the function file to a writable fpath dir. Run:\n` +
-				`  pi-completion zsh > "${dir}/_pi"`,
-		);
+		mkdirSync(dir, { recursive: true });
+		const destination = join(dir, "_pi");
+		writeFileSync(destination, readFileSync(artifactPath("zsh"), "utf-8"));
+		console.log(`Installed zsh completion into ${destination}.`);
 		if (!writable) {
 			console.log(
-				`\n${dir} is not yet in your fpath. Add this to ~/.zshrc (before compinit):\n` +
-					`  fpath+=(${dir})\n` +
-					`(on NixOS/home-manager, add it to your zsh initContent in your home.nix instead)`,
+				`\n${dir} is not yet in your fpath. Add this before compinit, then restart zsh:\n` +
+					`  fpath=("${dir}" $fpath)\n` +
+					`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"\n` +
+					`\nFor NixOS/home-manager, put both lines before compinit using programs.zsh.completionInit.`,
+			);
+		} else {
+			console.log(
+				`Add this to your zsh startup config, then restart zsh:\n` +
+					`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"`,
 			);
 		}
 	} else if (shell === "pwsh") {
@@ -202,11 +206,6 @@ function install(shell: Shell): void {
 		appendManagedBlock(profile, pwshBlock());
 		console.log(`Reload with: . $PROFILE`);
 	}
-
-	// Record the installed version for the current session so the extension's
-	// check can see it without requiring a shell restart.
-	process.env[PI_COMPLETION_VERSION_ENV] = SPEC_VERSION;
-	console.log(`Set ${PI_COMPLETION_VERSION_ENV}=${SPEC_VERSION} for this shell session.`);
 }
 
 function uninstall(shell: Shell): void {

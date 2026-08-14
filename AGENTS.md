@@ -12,12 +12,13 @@
 ```bash
 pnpm install
 pnpm run generate     # emit dist/completions/{_pi,pi.bash,pi.ps1} from src/spec.ts
+pnpm run build        # generate scripts + compile the standalone CLI to dist/cli.js
 pnpm run typecheck    # tsc --noEmit
 pnpm test             # node --test
 pnpm run check:drift  # compare src/spec.ts against `pi --help`
 ```
 
-Node 22.6+ strip-only TS loader runs `.ts` directly (no build step), so `dist/cli.js` is a thin shim to `../src/cli.ts`. No TS-only runtime syntax (no `enum`, no parameter properties, no decorators).
+The standalone CLI is compiled to JavaScript with `tsconfig.build.json`; Node does not strip TypeScript under `node_modules`. Pi still loads `extension.ts` and its shared `.ts` modules directly, so keep all extension-reachable source compatible with strip-only TypeScript (no `enum`, parameter properties, or decorators).
 
 ## Conventions
 

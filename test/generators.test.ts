@@ -29,9 +29,11 @@ test("pwsh completion registers an argument completer", () => {
 	assert.match(out, /print-api-key/);
 });
 
-test("all generators emit enum values for --thinking", () => {
+test("all generators emit enum values and the version marker", () => {
 	for (const out of [generateBash(), generateZsh(), generatePwsh()]) {
 		assert.match(out, /off/);
 		assert.match(out, /xhigh/);
+		assert.match(out, /PI_COMPLETION_VERSION/);
+		assert.match(out, new RegExp(SPEC_VERSION.replace(/\./g, "\\.")));
 	}
 });
