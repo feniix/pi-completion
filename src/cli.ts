@@ -1,0 +1,247 @@
+/**
+ * Runtime CLI: `pi-completion bash|zsh|pwsh|install|uninstall`.
+ *
+ * Prints pre-built completion scripts from dist/completions/ and manages
+ * installation into the user's shell startup files.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { PI_COMPLETION_VERSION_ENV, SPEC_VERSION } from "./constants.ts";
+
+type Shell = "bash" | "zsh" | "pwsh";
+
+const ARTIFACT_FILES: Record<Shell, string> = {
+	bash: "pi.bash",
+	zsh: "_pi",
+	pwsh: "pi.ps1",
+};
+
+/** The block markers used to identify managed sections in shell rc files. */
+const BLOCK_START = "# >>> pi-completion >>>";
+const BLOCK_END = "# <<< pi-completion <<<";
+
+function artifactPath(shell: Shell): string {
+	return new URL(`../dist/completions/${ARTIFACT_FILES[shell]}`, import.meta.url).pathname;
+}
+
+function printHelp(): void {
+	console.log(`pi-completion ${SPEC_VERSION} — shell completion for the pi coding agent
+
+Usage:
+  pi-completion <shell>            Print completion script to stdout
+                                   (shell: bash | zsh | pwsh)
+  pi-completion install <shell>    Install completion into your shell startup file
+  pi-completion uninstall <shell>  Remove the installed completion block
+  pi-completion --version          Print spec version
+  pi-completion --help             Show this help
+
+Shells: bash, zsh, pwsh
+
+Examples:
+  pi-completion zsh > "\${fpath[1]}/_pi"      # zsh (manual)
+  pi-completion install bash                  # bash (edits ~/.bashrc)
+  pi-completion install pwsh                  # pwsh (edits \$PROFILE)
+  source <(pi-completion bash)                # bash (one-liner, no install)
+`);
+}
+
+function printVersion(): void {
+	console.log(SPEC_VERSION);
+}
+
+/** Find the `pi` executable on PATH (or undefined). */
+function findPi(): string | undefined {
+	const result = spawnSync(process.platform === "win32" ? "where" : "which", ["pi"], {
+		encoding: "utf-8",
+	});
+	if (result.status !== 0) return undefined;
+	return result.stdout.trim().split(/\r?\n/)[0] || undefined;
+}
+
+/** Get the running pi version (or undefined if pi is unavailable). */
+function getPiVersion(): string | undefined {
+	const pi = findPi();
+	if (!pi) return undefined;
+	const result = spawnSync(pi, ["--version"], { encoding: "utf-8" });
+	if (result.status !== 0) return undefined;
+	return result.stdout.trim() || undefined;
+}
+
+/** Compare two dotted versions; returns -1/0/1, or undefined if unparseable. */
+function compareVersions(a: string, b: string): number | undefined {
+	const pa = a.split(".").map(Number);
+	const pb = b.split(".").map(Number);
+	if (pa.some((n) => Number.isNaN(n)) || pb.some((n) => Number.isNaN(n))) return undefined;
+	for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+		const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+		if (diff !== 0) return diff > 0 ? 1 : -1;
+	}
+	return 0;
+}
+
+/**
+ * Guard against installing a spec that targets a newer pi than the installed
+ * pi agent. Returns an error message, or undefined when allowed.
+ */
+function forwardVersionError(piVersion: string | undefined): string | undefined {
+	if (!piVersion) return undefined; // cannot check; allow
+	const cmp = compareVersions(SPEC_VERSION, piVersion);
+	if (cmp === undefined) return undefined;
+	if (cmp > 0) {
+		return `pi-completion ${SPEC_VERSION} targets a newer pi than the installed ${piVersion}. ` +
+			`Update pi first, or install a matching pi-completion version.`;
+	}
+	return undefined;
+}
+
+function bashRcPath(): string {
+	return join(homedir(), ".bashrc");
+}
+
+function pwshProfilePath(): string {
+	return (
+		process.env.PROFILE ??
+		join(homedir(), ".config", "powershell", "Microsoft.PowerShell_profile.ps1")
+	);
+}
+
+function bashBlock(): string {
+	return `${BLOCK_START}\nsource <(pi-completion bash)\n${BLOCK_END}`;
+}
+
+function pwshBlock(): string {
+	return `${BLOCK_START}\npi-completion pwsh | Out-String | Invoke-Expression\n${BLOCK_END}`;
+}
+
+/** Append (or replace) a managed block in `file`. */
+function appendManagedBlock(file: string, block: string): void {
+	const existing = existsSync(file) ? readFileSync(file, "utf-8") : "";
+	if (existing.includes(block)) {
+		console.log(`Already installed (found in ${file}).`);
+		return;
+	}
+	let updated: string;
+	if (existing.includes(BLOCK_START) && existing.includes(BLOCK_END)) {
+		const start = existing.indexOf(BLOCK_START);
+		const end = existing.indexOf(BLOCK_END) + BLOCK_END.length;
+		updated = `${existing.slice(0, start)}${block}${existing.slice(end)}`;
+	} else {
+		updated = existing.length > 0 ? `${existing.trimEnd()}\n\n${block}\n` : `${block}\n`;
+	}
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, updated);
+	console.log(`Installed completion into ${file}.`);
+}
+
+/** Remove the managed block from `file`. */
+function removeManagedBlock(file: string): void {
+	if (!existsSync(file)) {
+		console.log(`No completion block found in ${file}.`);
+		return;
+	}
+	const existing = readFileSync(file, "utf-8");
+	if (!existing.includes(BLOCK_START)) {
+		console.log(`No pi-completion block found in ${file}.`);
+		return;
+	}
+	const start = existing.indexOf(BLOCK_START);
+	const end = existing.indexOf(BLOCK_END) + BLOCK_END.length;
+	writeFileSync(file, `${existing.slice(0, start)}${existing.slice(end)}`);
+	console.log(`Removed pi-completion block from ${file}.`);
+}
+
+function install(shell: Shell): void {
+	const aheadError = forwardVersionError(getPiVersion());
+	if (aheadError) {
+		console.error(`Error: ${aheadError}`);
+		process.exitCode = 1;
+		return;
+	}
+
+	if (shell === "bash") {
+		appendManagedBlock(bashRcPath(), bashBlock());
+		console.log(`Reload with: source ${bashRcPath()}`);
+	} else if (shell === "zsh") {
+		const fpath = spawnSync("zsh", ["-c", "print -r -- ${fpath[@]}"], { encoding: "utf-8" }).stdout
+			.trim()
+			.split(/\s+/)
+			.filter(Boolean);
+		const dir = fpath.find((d) => existsSync(d)) ?? join(homedir(), ".zfunc");
+		console.log(
+			`zsh completion is installed by writing the function file (this keeps fpath clean). Run:\n` +
+				`  pi-completion zsh > "${dir}/_pi"`,
+		);
+	} else if (shell === "pwsh") {
+		const profile = pwshProfilePath();
+		appendManagedBlock(profile, pwshBlock());
+		console.log(`Reload with: . $PROFILE`);
+	}
+
+	// Record the installed version for the current session so the extension's
+	// check can see it without requiring a shell restart.
+	process.env[PI_COMPLETION_VERSION_ENV] = SPEC_VERSION;
+	console.log(`Set ${PI_COMPLETION_VERSION_ENV}=${SPEC_VERSION} for this shell session.`);
+}
+
+function uninstall(shell: Shell): void {
+	if (shell === "bash") {
+		removeManagedBlock(bashRcPath());
+	} else if (shell === "zsh") {
+		console.log(`For zsh, remove the completion file you wrote (e.g. ${join(homedir(), ".zfunc", "_pi")}).`);
+	} else if (shell === "pwsh") {
+		removeManagedBlock(pwshProfilePath());
+	}
+}
+
+/** Print a completion script to stdout. */
+async function printArtifact(shell: Shell): Promise<void> {
+	const path = artifactPath(shell);
+	if (!existsSync(path)) {
+		console.error(`Error: completion artifact not found at ${path}. Run \`npm run generate\`.`);
+		process.exitCode = 1;
+		return;
+	}
+	process.stdout.write(await readFile(path, "utf-8"));
+}
+
+async function main(): Promise<void> {
+	const args = process.argv.slice(2);
+	const first = args[0];
+
+	if (first === undefined || first === "--help" || first === "-h") {
+		printHelp();
+		return;
+	}
+	if (first === "--version" || first === "-V") {
+		printVersion();
+		return;
+	}
+
+	if (first === "install" || first === "uninstall") {
+		const shell = args[1];
+		if (shell !== "bash" && shell !== "zsh" && shell !== "pwsh") {
+			console.error(`Error: ${first} requires a shell (bash | zsh | pwsh).`);
+			console.error(`Run \`pi-completion --help\` for usage.`);
+			process.exitCode = 1;
+			return;
+		}
+		if (first === "install") install(shell);
+		else uninstall(shell);
+		return;
+	}
+
+	if (first === "bash" || first === "zsh" || first === "pwsh") {
+		await printArtifact(first);
+		return;
+	}
+
+	console.error(`Error: unknown command "${first}".`);
+	printHelp();
+	process.exitCode = 1;
+}
+
+main();

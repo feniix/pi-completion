@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+jspm_packages/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Diagnostic reports
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Test coverage
+coverage
+*.lcov
+.nyc_output
+
+# TypeScript cache
+*.tsbuildinfo
+
+# npm/pnpm caches
+.npm
+.pnpm-store
+
+# Optional REPL history
+.node_repl_history
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+.idea/
+.DS_Store
+*.swp
+
+# Package tarballs
+*.tgz
+
+# Note: dist/ and .pi/ are intentionally tracked — dist/ holds the
+# pre-built completion artifacts, and .pi/prompts/ holds the development-only
+# spec-update prompt template.

@@ -1,0 +1,55 @@
+{
+  "name": "pi-completion",
+  "version": "0.84.0",
+  "description": "Shell completion (zsh, bash, pwsh) for the pi coding agent, distributed as a standalone CLI plus an optional pi extension that checks installation",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "shell-completion",
+    "zsh",
+    "bash",
+    "pwsh"
+  ],
+  "bin": {
+    "pi-completion": "dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "pi": {
+    "extensions": [
+      "./extension.ts"
+    ]
+  },
+  "files": [
+    "dist",
+    "extension.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.84.0"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "check:drift": "node scripts/check-drift.mjs",
+    "prepublishOnly": "node scripts/generate.mjs"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "0.84.0",
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
