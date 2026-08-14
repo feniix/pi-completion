@@ -6,7 +6,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -98,6 +98,16 @@ function forwardVersionError(piVersion: string | undefined): string | undefined 
 	return undefined;
 }
 
+/** Whether `dir` exists and is writable by the current user. */
+function isWritableDir(dir: string): boolean {
+	try {
+		accessSync(dir, constants.W_OK);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function bashRcPath(): string {
 	return join(homedir(), ".bashrc");
 }
@@ -170,11 +180,23 @@ function install(shell: Shell): void {
 			.trim()
 			.split(/\s+/)
 			.filter(Boolean);
-		const dir = fpath.find((d) => existsSync(d)) ?? join(homedir(), ".zfunc");
+		// Prefer an existing *writable* fpath dir; otherwise create ~/.zfunc.
+		const writable = fpath.find(isWritableDir);
+		const dir = writable ?? join(homedir(), ".zfunc");
+		if (!writable) {
+			mkdirSync(dir, { recursive: true });
+		}
 		console.log(
-			`zsh completion is installed by writing the function file (this keeps fpath clean). Run:\n` +
+			`zsh completion is installed by writing the function file to a writable fpath dir. Run:\n` +
 				`  pi-completion zsh > "${dir}/_pi"`,
 		);
+		if (!writable) {
+			console.log(
+				`\n${dir} is not yet in your fpath. Add this to ~/.zshrc (before compinit):\n` +
+					`  fpath+=(${dir})\n` +
+					`(on NixOS/home-manager, add it to your zsh initContent in your home.nix instead)`,
+			);
+		}
 	} else if (shell === "pwsh") {
 		const profile = pwshProfilePath();
 		appendManagedBlock(profile, pwshBlock());

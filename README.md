@@ -29,8 +29,13 @@ Or without installing into a startup file:
 # bash (one-liner, current session only)
 source <(pi-completion bash)
 
-# zsh (write the function file directly)
-pi-completion zsh > "${fpath[1]}/_pi"
+# zsh (write the function file into a writable fpath dir, e.g. ~/.zfunc)
+pi-completion zsh > "${fpath[1]}/_pi"   # only if fpath[1] is user-writable
+
+# On NixOS/home-manager, fpath entries are read-only store paths. Create a
+# user dir and add it to fpath in your home.nix zsh.initContent instead:
+#   fpath+=(~/.zfunc)
+#   pi-completion zsh > ~/.zfunc/_pi
 
 # pwsh (current session only)
 pi-completion pwsh | Out-String | Invoke-Expression
