@@ -8,7 +8,7 @@ overrides:
   '@earendil-works/pi-agent-core': 0.84.0
   '@earendil-works/pi-ai': 0.84.0
   '@earendil-works/pi-client': 0.84.0
-  '@earendil-works/pi-coding-agent': 0.84.0
+  '@earendil-works/pi-coding-agent': 0.84.2
   '@earendil-works/pi-protocol': 0.84.0
   '@earendil-works/pi-telemetry': 0.84.0
   '@earendil-works/pi-tui': 0.84.0
@@ -22,8 +22,8 @@ importers:
   .:
     devDependencies:
       '@earendil-works/pi-coding-agent':
-        specifier: 0.84.0
-        version: 0.84.0(ws@8.21.3)(zod@4.4.3)
+        specifier: 0.84.2
+        version: 0.84.2(ws@8.21.3)(zod@4.4.3)
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
@@ -156,8 +156,8 @@ packages:
     resolution: {integrity: sha512-fHXgw1FdLDh+uw42SvTkJRBfgc3nsrslghvbRFEAxdjfcOxJt7hPsTj4HHNK96wMy1f+zvQYL8Y2znvFoZ8JDA==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-coding-agent@0.84.0':
-    resolution: {integrity: sha512-oxEU7BT9xuVT6UKNwUNDzNP5dVGb+DZRGfaEyMyAab8dRlqTSxxyhSlMAxmYsu//YOeasj9E8n2+px1BzIai0g==}
+  '@earendil-works/pi-coding-agent@0.84.2':
+    resolution: {integrity: sha512-l4E+B7hgXKWddRo8bC/eSue2aWZjEgJ9xIpf5p0Og+lq8a2TArCwJ0HCoCPCgaBP/tN4zbYH/wOwvx9pJpeLCA==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -670,7 +670,7 @@ snapshots:
       '@aws-sdk/types': 3.974.3
       '@smithy/core': 3.33.0
       '@smithy/fetch-http-handler': 5.7.0
-      '@smithy/node-http-handler': 4.7.3
+      '@smithy/node-http-handler': 4.9.13
       '@smithy/types': 4.17.0
       tslib: 2.8.1
 
@@ -889,7 +889,7 @@ snapshots:
     dependencies:
       '@earendil-works/pi-protocol': 0.84.0
 
-  '@earendil-works/pi-coding-agent@0.84.0(ws@8.21.3)(zod@4.4.3)':
+  '@earendil-works/pi-coding-agent@0.84.2(ws@8.21.3)(zod@4.4.3)':
     dependencies:
       '@earendil-works/pi-agent-core': 0.84.0(ws@8.21.3)(zod@4.4.3)
       '@earendil-works/pi-ai': 0.84.0(ws@8.21.3)(zod@4.4.3)
