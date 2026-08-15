@@ -17,13 +17,13 @@
   },
   "pi": {
     "extensions": [
-      "./extension.ts"
+      "./index.ts"
     ]
   },
   "files": [
     "dist",
     "src",
-    "extension.ts",
+    "index.ts",
     "README.md",
     "LICENSE"
   ],

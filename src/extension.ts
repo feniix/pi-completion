@@ -17,8 +17,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, VERSION } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { EXTENSION_ID, ONBOARDING_COUNTDOWN_KEY, PI_COMPLETION_VERSION_ENV } from "./src/constants.ts";
-import { compareSemver, isSemver } from "./src/semver.ts";
+import { EXTENSION_ID, ONBOARDING_COUNTDOWN_KEY, PI_COMPLETION_VERSION_ENV } from "./constants.ts";
+import { compareSemver, isSemver } from "./semver.ts";
 
 const ONBOARDING_WARN_MAX = 3;
 

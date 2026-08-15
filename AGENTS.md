@@ -3,7 +3,7 @@
 `pi-completion` is a standalone package that provides shell completion for the pi coding agent CLI (zsh, bash, pwsh 7) without modifying pi itself. It ships two parts:
 
 1. **A standalone CLI** (`pi-completion`, bin `dist/cli.js`) that prints/installs completion scripts.
-2. **A pi extension** (`extension.ts`) that checks installation at startup and registers the `/completion-install` slash command.
+2. **A pi extension** (root `index.ts` shim re-exporting `src/extension.ts`) that checks installation at startup and registers the `/completion-install` slash command. The manifest (`package.json` -> `pi.extensions`) must point only at `./index.ts`; `src/extension.ts` is the implementation and must not be listed as an entry.
 
 `src/spec.ts` is the single source of truth for the pi CLI surface. The bash/zsh/pwsh generators emit `dist/completions/` from it. `SPEC_VERSION` (in `src/constants.ts`) is the pi agent version the spec was captured from; it is bumped **only when the pi CLI surface changes**.
 
@@ -18,7 +18,9 @@ pnpm test             # node --test
 pnpm run check:drift  # compare src/spec.ts against `pi --help`
 ```
 
-The standalone CLI is compiled to JavaScript with `tsconfig.build.json`; Node does not strip TypeScript under `node_modules`. Pi still loads `extension.ts` and its shared `.ts` modules directly, so keep all extension-reachable source compatible with strip-only TypeScript (no `enum`, parameter properties, or decorators).
+The standalone CLI is compiled to JavaScript with `tsconfig.build.json`; Node does not strip TypeScript under `node_modules`. Pi still loads `src/extension.ts` and its shared `.ts` modules directly, so keep all extension-reachable source compatible with strip-only TypeScript (no `enum`, parameter properties, or decorators).
+
+`index.ts` is a thin package-root shim that re-exports the default factory from `src/extension.ts`. Keep `package.json` -> `pi.extensions` pointed at `./index.ts` and do not re-export internal modules from the shim.
 
 ## Conventions
 
