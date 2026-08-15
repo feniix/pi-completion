@@ -1,117 +1,192 @@
 # pi-completion
 
-Shell completion for the [pi](https://github.com/earendil-works/pi) coding agent — for **zsh**, **bash**, and **pwsh 7**.
+[简体中文](https://github.com/ttimasdf/pi-completion/blob/main/README.zh-CN.md)
 
-Two parts, one package:
+Shell completion for the [pi coding agent](https://github.com/earendil-works/pi).
+It adds tab completion for pi commands, options, and arguments in:
 
-1. **A standalone CLI** (`pi-completion`) that prints and installs completion scripts.
-2. **An optional pi extension** that checks installation at startup and registers a `/completion-install` slash command.
+- **Bash**
+- **Zsh**
+- **PowerShell 7 (pwsh)**
 
-No changes to pi itself are required.
+`pi-completion` is a standalone command-line tool. You do not need to install the
+optional pi extension to use shell completion.
 
-## Install
+## Quick start
 
-From npm after publishing:
+Install the command globally, then configure the shell you use:
 
 ```bash
-pnpm add -g pi-completion
+bun add --global pi-completion
+
+# Choose one:
+pi-completion install bash
+pi-completion install zsh
+pi-completion install pwsh
 ```
 
-From this local checkout for testing:
+The installer adds the completion to your shell's startup configuration:
+
+| Shell | What is changed |
+| --- | --- |
+| Bash | `~/.bashrc` |
+| Zsh | A `_pi` completion file in a writable `fpath` directory and `~/.zshrc` |
+| PowerShell | Your PowerShell profile (`$PROFILE`) |
+
+Restart your shell, or run the reload command printed by the installer. Then try
+running `pi` and pressing **Tab** after a command or option.
+
+## Check the installation
+
+Print the installed completion version with:
 
 ```bash
-pnpm install
-pnpm run build
-pnpm add -g .
 pi-completion --version
 ```
 
-Then install the completion for your shell:
+To confirm that your shell can find the command:
 
 ```bash
-pi-completion install bash     # edits ~/.bashrc
-pi-completion install zsh      # writes _pi and edits ~/.zshrc
-pi-completion install pwsh     # edits $PROFILE
+command -v pi-completion   # Bash and Zsh
+Get-Command pi-completion  # PowerShell
 ```
 
-If `~/.bashrc` or `~/.zshrc` is read-only (common with Home Manager), installation exits non-zero and prints the exact `programs.bash.initExtra` or `programs.zsh.completionInit` snippet to add manually. For zsh, `_pi` is still written successfully to the selected writable fpath directory (normally `~/.zfunc`).
+## Manual Installation
 
-Or without installing into a startup file:
+Use this approach when you manage your own shell configuration or do not want the
+installer to edit it. Add the matching snippet below to your shell startup file.
+These examples use `bunx`, so a global `pi-completion` installation is not
+required.
+
+### Bash
+
+Add this to `~/.bashrc`:
 
 ```bash
-# bash (one-liner, current session only)
-source <(pi-completion bash)
-
-# zsh (write the function file into a writable fpath dir, e.g. ~/.zfunc)
-pi-completion zsh > "${fpath[1]}/_pi"   # only if fpath[1] is user-writable
-
-# On NixOS/home-manager, fpath and rc targets are read-only store paths. Run:
-pi-completion install zsh
-# It writes ~/.zfunc/_pi, exits non-zero for the read-only ~/.zshrc, and prints:
-# programs.zsh.completionInit = ''
-#   fpath=("$HOME/.zfunc" $fpath)
-#   export PI_COMPLETION_VERSION="0.84.0"
-#   autoload -U compinit && compinit
-# '';
-
-# pwsh (current session only)
-pi-completion pwsh | Out-String | Invoke-Expression
+source <(bunx pi-completion bash)
 ```
 
-## Commands
+Reload it with `source ~/.bashrc`.
 
+### Zsh
+
+Generate the completion file once, then add the setup to `~/.zshrc`:
+
+```zsh
+mkdir -p ~/.zfunc
+bunx pi-completion zsh > ~/.zfunc/_pi
 ```
-pi-completion <shell>            Print completion script to stdout
-pi-completion install <shell>    Install into your shell startup file
-pi-completion uninstall <shell>  Remove the installed block
-pi-completion --version          Print the spec version
-pi-completion --help             Show help
+
+```zsh
+# ~/.zshrc
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
 ```
 
-## Using the pi extension
+Start a new shell or run `source ~/.zshrc`.
 
-For a one-run test from this checkout:
+### PowerShell
+
+Add this to your PowerShell profile (`$PROFILE`):
+
+```powershell
+bunx pi-completion pwsh | Out-String | Invoke-Expression
+```
+
+Create and open the profile if it does not exist:
+
+```powershell
+New-Item -ItemType File -Path $PROFILE -Force
+notepad $PROFILE
+```
+
+Open a new PowerShell session after saving it.
+
+To avoid downloading or resolving the package through `bunx` when a shell starts,
+install it globally with `bun add --global pi-completion` and replace `bunx
+pi-completion` in these snippets with `pi-completion`.
+
+## Home Manager and read-only shell configuration
+
+If `~/.bashrc` or `~/.zshrc` is managed by Home Manager or another tool, it may
+be read-only. In that case, `pi-completion install` writes any completion file it
+can and prints the configuration snippet to add to your Home Manager setup.
+
+For example, the Bash setup is equivalent to:
+
+```nix
+programs.bash.initExtra = ''
+  source <(pi-completion bash)
+'';
+```
+
+For Zsh, make sure the directory containing `_pi` is in `fpath` before running
+`compinit`. The installer prints the exact directory and snippet for your
+machine.
+
+## Optional pi extension
+
+The package also includes an optional pi extension. It can remind you when shell
+completion is not installed and provides the `/completion-install` command.
+
+Install the CLI first, then register the extension with pi:
 
 ```bash
-pi -e ./extension.ts
+bun add --global pi-completion
+pi install npm:pi-completion
 ```
 
-To register the local checkout as a persistent Pi package:
+Inside pi, run:
+
+```text
+/completion-install
+```
+
+The extension detects Bash or Zsh and shows the appropriate install command. If
+your shell cannot be detected, it shows the commands for all supported shells.
+The extension only provides setup help; the `pi-completion install` command does
+the actual installation.
+
+### Completion version reminders
+
+When pi starts in interactive TUI mode, the extension compares the loaded
+completion version with the running pi version. If the completion is older, it
+warns you to update `pi-completion` and reinstall the completion. It also warns
+when the loaded completion targets a newer pi version.
+
+The comparison uses `PI_COMPLETION_VERSION`, which the completion script sets
+when your shell loads it. It does not check the package registry for newer
+releases. If no completion is loaded, the extension shows an installation
+reminder for up to three pi sessions.
+
+## Updating
+
+Completion definitions track the pi CLI version. When pi is updated, update
+`pi-completion` as well and reinstall the completion for your shell:
 
 ```bash
-pi install "$PWD"
+bun add --global pi-completion@latest
+pi-completion install bash  # or zsh / pwsh
 ```
 
-After publishing, install it from npm with `pi install npm:pi-completion`. The extension will:
+The installer refuses a completion package that targets a newer pi version than
+the pi executable it finds. If the versions do not match, update pi or install a
+matching `pi-completion` release.
 
-- Warn (in interactive/TUI contexts, at most 3 times) when `pi-completion` is **not installed**.
-- Warn when the installed completion spec is **older or newer** than your running pi agent.
-- Register the **`/completion-install`** slash command, which detects your shell and prints the exact install command.
+## Uninstall
 
-Installation state is detected via the `PI_COMPLETION_VERSION` environment variable written by `pi-completion install`. When that env var is present, the completion script has been loaded — it is the source of truth.
-
-## How versioning works
-
-`SPEC_VERSION` (in `src/constants.ts`) records the pi agent version this spec was captured from, and matches the pi package version. It is bumped **only when the pi CLI surface changes** (never for cosmetic releases).
-
-- `pi-completion install` refuses to install a spec newer than the installed `pi` (`pi --version`).
-- The extension warns if `PI_COMPLETION_VERSION` and the running pi version diverge.
-
-## Development
+Remove the managed shell-startup block with:
 
 ```bash
-npm install
-npm run generate     # emit dist/completions/{_pi,pi.bash,pi.ps1} from src/spec.ts
-npm run typecheck    # tsc --noEmit
-npm test             # node --test
-npm run check:drift  # compare src/spec.ts against `pi --help`
+pi-completion uninstall bash
+pi-completion uninstall zsh
+pi-completion uninstall pwsh
 ```
 
-### Updating the spec when pi changes
+For Bash and PowerShell, the command removes the block from the corresponding
+profile. For Zsh, remove the `_pi` file printed by the command and delete the
+`pi-completion` block from `~/.zshrc` if it is still present.
 
-1. Read the new pi `--help` output (and each subcommand's `--help`).
-2. Update `src/spec.ts` and bump `SPEC_VERSION` in `src/constants.ts`.
-3. Run `npm run generate` and commit the regenerated `dist/completions/`.
-4. `npm run check:drift` (or CI) verifies no drift remains.
+## License
 
-`src/spec.ts` is the single source of truth; the generated artifacts are derived from it.
+MIT
