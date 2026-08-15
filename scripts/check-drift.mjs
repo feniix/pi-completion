@@ -10,12 +10,43 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SPEC_VERSION } from "../src/constants.ts";
 import { SUBCOMMANDS, TOP_LEVEL_FLAGS } from "../src/spec.ts";
 
+/**
+ * Resolve the pi CLI from the pinned dev dependency (not whatever is on PATH).
+ * Falls back to a bare `pi` if the dependency is not installed.
+ */
+function resolvePiCli() {
+	try {
+		// The main entry points at dist/index.js; the package root is two levels up.
+		const entry = import.meta.resolve("@earendil-works/pi-coding-agent");
+		const pkgRoot = dirname(dirname(fileURLToPath(entry)));
+		const pkgJson = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
+		const binRel = pkgJson.bin?.pi ?? "dist/cli.js";
+		return join(pkgRoot, binRel);
+	} catch {
+		return "pi";
+	}
+}
+
+function runPi(args) {
+	const cli = resolvePiCli();
+	if (cli === "pi") {
+		return execFileSync("pi", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+	}
+	return execFileSync(process.execPath, [cli, ...args], {
+		encoding: "utf-8",
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+}
+
 function piHelp(args) {
 	try {
-		return execFileSync("pi", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+		return runPi(args);
 	} catch (error) {
 		return "";
 	}
@@ -23,7 +54,7 @@ function piHelp(args) {
 
 function piAvailable() {
 	try {
-		execFileSync("pi", ["--version"], { encoding: "utf-8", stdio: "ignore" });
+		runPi(["--version"]);
 		return true;
 	} catch {
 		return false;
