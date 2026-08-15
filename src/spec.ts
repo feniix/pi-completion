@@ -88,6 +88,7 @@ export const TOP_LEVEL_FLAGS: readonly Flag[] = [
 	{ long: "prompt-template", description: "Load a prompt template file or directory", value: { type: "file" } },
 	{ long: "no-prompt-templates", short: "np", description: "Disable prompt template discovery", value: { type: "none" } },
 	{ long: "theme", description: "Load a theme file or directory", value: { type: "file" } },
+	{ long: "use-theme", description: "Set the initial interactive theme", value: { type: "free", hint: "name[/name]" } },
 	{ long: "no-themes", description: "Disable theme discovery and loading", value: { type: "none" } },
 	{ long: "no-context-files", short: "nc", description: "Disable AGENTS.md and CLAUDE.md discovery", value: { type: "none" } },
 	{ long: "export", description: "Export session file to HTML and exit", value: { type: "file" } },
@@ -163,6 +164,18 @@ export const SUBCOMMANDS: readonly Subcommand[] = [
 		name: "auth",
 		description: "Print credentials for external clients",
 		subcommands: [
+			{
+				name: "check",
+				description: "Check provider readiness",
+				flags: [
+					{ long: "provider", description: "Provider name", value: { type: "free", hint: "provider" } },
+					{ long: "model", description: "Model pattern or ID", value: { type: "free", hint: "model" } },
+					{ long: "json", description: "Output result as JSON", value: { type: "none" } },
+					{ long: "credentials", description: "Emit the credential (or include it in JSON)", value: { type: "none" } },
+					{ long: "no-refresh", description: "Do not refresh expired OAuth credentials", value: { type: "none" } },
+					{ long: "help", short: "h", description: "Show help", value: { type: "none" } },
+				],
+			},
 			{
 				name: "print-api-key",
 				description: "Print a provider API key",

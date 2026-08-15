@@ -5,7 +5,7 @@
  * It is the single source of truth; the generated artifacts and the runtime
  * install marker derive from it. Bumped only when the pi CLI surface changes.
  */
-export const SPEC_VERSION = "0.84.0";
+export const SPEC_VERSION = "0.84.2";
 
 /** Name of the shell environment variable written by `pi-completion install`. */
 export const PI_COMPLETION_VERSION_ENV = "PI_COMPLETION_VERSION";
