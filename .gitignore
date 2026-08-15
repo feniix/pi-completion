@@ -56,3 +56,5 @@ coverage
 # Note: dist/ and .pi/ are intentionally tracked — dist/ holds the
 # pre-built completion artifacts, and .pi/prompts/ holds the development-only
 # spec-update prompt template.
+
+/.pi/persistent-session.json
