@@ -21,6 +21,8 @@ test("zsh completion uses 1-based words indexing and nested subcommand dispatch"
 	assert.match(out, /case \$words\[2\] in/); // words[1] is the executable
 	assert.match(out, /case \$words\[3\] in/); // nested auth command
 	assert.doesNotMatch(out, /case \$words\[1\] in/);
+	assert.match(out, /_pi_arguments_after 1/); // strip top-level subcommand before _arguments
+	assert.match(out, /_pi_arguments_after 2/); // strip auth + nested command
 	assert.match(out, /print-api-key/);
 	assert.match(out, /--min-expiry/);
 });
