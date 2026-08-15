@@ -14,12 +14,15 @@ test("bash completion declares the pi function and completes subcommands", () =>
 	assert.match(out, new RegExp(SPEC_VERSION));
 });
 
-test("zsh completion declares compdef and completes subcommands", () => {
+test("zsh completion uses 1-based words indexing and nested subcommand dispatch", () => {
 	const out = generateZsh();
 	assert.match(out, /#compdef pi/);
 	assert.match(out, /_pi\(\)/);
-	assert.match(out, /'install'/);
-	assert.match(out, /_describe -t commands/);
+	assert.match(out, /case \$words\[2\] in/); // words[1] is the executable
+	assert.match(out, /case \$words\[3\] in/); // nested auth command
+	assert.doesNotMatch(out, /case \$words\[1\] in/);
+	assert.match(out, /print-api-key/);
+	assert.match(out, /--min-expiry/);
 });
 
 test("pwsh completion registers an argument completer", () => {

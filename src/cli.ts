@@ -99,14 +99,26 @@ function forwardVersionError(piVersion: string | undefined): string | undefined 
 	return undefined;
 }
 
-/** Whether `dir` exists and is writable by the current user. */
-function isWritableDir(dir: string): boolean {
+/** Whether `path` exists and is writable by the current user. */
+function isWritablePath(path: string): boolean {
 	try {
-		accessSync(dir, constants.W_OK);
+		accessSync(path, constants.W_OK);
 		return true;
 	} catch {
 		return false;
 	}
+}
+
+/** Whether an existing file, or the nearest existing parent for a new file, is writable. */
+function canWriteFile(file: string): boolean {
+	if (existsSync(file)) return isWritablePath(file);
+	let parent = dirname(file);
+	while (!existsSync(parent)) {
+		const next = dirname(parent);
+		if (next === parent) return false;
+		parent = next;
+	}
+	return isWritablePath(parent);
 }
 
 function bashRcPath(): string {
@@ -122,6 +134,34 @@ function pwshProfilePath(): string {
 
 function bashBlock(): string {
 	return `${BLOCK_START}\nsource <(pi-completion bash)\n${BLOCK_END}`;
+}
+
+function zshBlock(completionDir: string): string {
+	return (
+		`${BLOCK_START}\n` +
+		`fpath=("${completionDir}" $fpath)\n` +
+		`export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"\n` +
+		`autoload -Uz compinit && compinit\n` +
+		`${BLOCK_END}`
+	);
+}
+
+function printReadOnlyBashInstructions(file: string): void {
+	console.error(`Error: ${file} is read-only (it may be managed by Home Manager).`);
+	console.error(`Add this manually to your Home Manager configuration:`);
+	console.error(`\nprograms.bash.initExtra = ''`);
+	console.error(`  source <(pi-completion bash)`);
+	console.error(`'';\n`);
+}
+
+function printReadOnlyZshInstructions(file: string, completionDir: string): void {
+	console.error(`Error: ${file} is read-only (it may be managed by Home Manager).`);
+	console.error(`The completion file was written successfully. Add this manually:`);
+	console.error(`\nprograms.zsh.completionInit = ''`);
+	console.error(`  fpath=("${completionDir}" $fpath)`);
+	console.error(`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"`);
+	console.error(`  autoload -U compinit && compinit`);
+	console.error(`'';\n`);
 }
 
 function pwshBlock(): string {
@@ -174,33 +214,35 @@ function install(shell: Shell): void {
 	}
 
 	if (shell === "bash") {
-		appendManagedBlock(bashRcPath(), bashBlock());
-		console.log(`Reload with: source ${bashRcPath()}`);
+		const rc = bashRcPath();
+		if (!canWriteFile(rc)) {
+			printReadOnlyBashInstructions(rc);
+			process.exitCode = 1;
+			return;
+		}
+		appendManagedBlock(rc, bashBlock());
+		console.log(`Reload with: source ${rc}`);
 	} else if (shell === "zsh") {
 		const fpath = spawnSync("zsh", ["-c", "print -r -- ${fpath[@]}"], { encoding: "utf-8" }).stdout
 			.trim()
 			.split(/\s+/)
 			.filter(Boolean);
 		// Prefer an existing *writable* fpath dir; otherwise create ~/.zfunc.
-		const writable = fpath.find(isWritableDir);
+		const writable = fpath.find(isWritablePath);
 		const dir = writable ?? join(homedir(), ".zfunc");
 		mkdirSync(dir, { recursive: true });
 		const destination = join(dir, "_pi");
 		writeFileSync(destination, readFileSync(artifactPath("zsh"), "utf-8"));
 		console.log(`Installed zsh completion into ${destination}.`);
-		if (!writable) {
-			console.log(
-				`\n${dir} is not yet in your fpath. Add this before compinit, then restart zsh:\n` +
-					`  fpath=("${dir}" $fpath)\n` +
-					`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"\n` +
-					`\nFor NixOS/home-manager, put both lines before compinit using programs.zsh.completionInit.`,
-			);
-		} else {
-			console.log(
-				`Add this to your zsh startup config, then restart zsh:\n` +
-					`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"`,
-			);
+
+		const rc = join(homedir(), ".zshrc");
+		if (!canWriteFile(rc)) {
+			printReadOnlyZshInstructions(rc, dir);
+			process.exitCode = 1;
+			return;
 		}
+		appendManagedBlock(rc, zshBlock(dir));
+		console.log(`Reload with: source ${rc}`);
 	} else if (shell === "pwsh") {
 		const profile = pwshProfilePath();
 		appendManagedBlock(profile, pwshBlock());

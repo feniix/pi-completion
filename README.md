@@ -30,9 +30,11 @@ Then install the completion for your shell:
 
 ```bash
 pi-completion install bash     # edits ~/.bashrc
-pi-completion install zsh      # writes _pi to a writable fpath dir (or ~/.zfunc)
+pi-completion install zsh      # writes _pi and edits ~/.zshrc
 pi-completion install pwsh     # edits $PROFILE
 ```
+
+If `~/.bashrc` or `~/.zshrc` is read-only (common with Home Manager), installation exits non-zero and prints the exact `programs.bash.initExtra` or `programs.zsh.completionInit` snippet to add manually. For zsh, `_pi` is still written successfully to the selected writable fpath directory (normally `~/.zfunc`).
 
 Or without installing into a startup file:
 
@@ -43,9 +45,9 @@ source <(pi-completion bash)
 # zsh (write the function file into a writable fpath dir, e.g. ~/.zfunc)
 pi-completion zsh > "${fpath[1]}/_pi"   # only if fpath[1] is user-writable
 
-# On NixOS/home-manager, fpath entries are read-only store paths. Run:
+# On NixOS/home-manager, fpath and rc targets are read-only store paths. Run:
 pi-completion install zsh
-# Then configure Home Manager so ~/.zfunc is present before compinit:
+# It writes ~/.zfunc/_pi, exits non-zero for the read-only ~/.zshrc, and prints:
 # programs.zsh.completionInit = ''
 #   fpath=("$HOME/.zfunc" $fpath)
 #   export PI_COMPLETION_VERSION="0.84.0"

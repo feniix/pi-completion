@@ -63,12 +63,14 @@ function subcommandCommandArray(subs: FlatSubcommand[]): string[] {
 			entries.push([alias, `${sub.description} (alias)`]);
 		}
 	}
-	return entries.map(([name, desc]) => `${q(name)}:${q(desc)}`);
+	return entries.map(([name, desc]) => q(`${name}:${desc}`));
 }
 
 export function generateZsh(): string {
 	const lines: string[] = [];
-	const topSubs = flattenSubcommands().filter((s) => s.parents.length === 0);
+	const allSubs = flattenSubcommands();
+	const topSubs = allSubs.filter((s) => s.parents.length === 0);
+	const topSpecs = TOP_LEVEL_FLAGS.flatMap(flagSpecs);
 
 	lines.push(`#compdef pi`);
 	lines.push(`# zsh completion for pi (spec version ${SPEC_VERSION})`);
@@ -84,9 +86,9 @@ export function generateZsh(): string {
 	lines.push(`  )`);
 	lines.push(``);
 
-	// When typing `pi <tab>` (CURRENT == 2), complete the subcommand + top-level flags.
+	// In zsh, words[1] is the executable and words[2] is the first argument.
 	lines.push(`  if (( CURRENT == 2 )); then`);
-	const topSpecs = [`'1:command:->command'`, ...TOP_LEVEL_FLAGS.flatMap(flagSpecs)];
+	lines.push(`    _describe -t commands 'pi command' commands`);
 	for (const line of argumentsCall(topSpecs, "    ")) {
 		lines.push(line);
 	}
@@ -94,27 +96,45 @@ export function generateZsh(): string {
 	lines.push(`  fi`);
 	lines.push(``);
 
-	// After a subcommand, complete that subcommand's flags.
-	lines.push(`  case $words[1] in`);
+	lines.push(`  case $words[2] in`);
 	for (const sub of topSubs) {
 		const patterns = [sub.name, ...sub.aliases].map(q).join("|");
+		const nested = allSubs.filter((candidate) => candidate.parents.length === 1 && candidate.parents[0] === sub.name);
 		lines.push(`    ${patterns})`);
-		const specs = sub.flags.flatMap(flagSpecs);
-		if (specs.length > 0) {
+		if (nested.length === 0) {
+			const specs = sub.flags.flatMap(flagSpecs);
 			for (const line of argumentsCall(specs, "      ")) {
 				lines.push(line);
 			}
 		} else {
-			lines.push(`      # no flags for this subcommand`);
+			const arrayName = `${sub.name.replace(/-/g, "_")}_commands`;
+			lines.push(`      local -a ${arrayName}`);
+			lines.push(`      ${arrayName}=(`);
+			for (const entry of subcommandCommandArray(nested)) {
+				lines.push(`        ${entry}`);
+			}
+			lines.push(`      )`);
+			lines.push(`      if (( CURRENT == 3 )); then`);
+			lines.push(`        _describe -t commands '${sub.name} command' ${arrayName}`);
+			lines.push(`        return`);
+			lines.push(`      fi`);
+			lines.push(`      case $words[3] in`);
+			for (const child of nested) {
+				const childPatterns = [child.name, ...child.aliases].map(q).join("|");
+				lines.push(`        ${childPatterns})`);
+				for (const line of argumentsCall(child.flags.flatMap(flagSpecs), "          ")) {
+					lines.push(line);
+				}
+				lines.push(`          ;;`);
+			}
+			lines.push(`      esac`);
 		}
 		lines.push(`      ;;`);
 	}
-	lines.push(`  esac`);
-	lines.push(``);
-
-	lines.push(`  case $state in`);
-	lines.push(`    command)`);
-	lines.push(`      _describe -t commands 'pi command' commands`);
+	lines.push(`    *)`);
+	for (const line of argumentsCall(topSpecs, "      ")) {
+		lines.push(line);
+	}
 	lines.push(`      ;;`);
 	lines.push(`  esac`);
 	lines.push(`}`);
