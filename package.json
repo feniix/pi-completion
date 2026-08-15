@@ -1,6 +1,6 @@
 {
   "name": "pi-completion",
-  "version": "0.84.0",
+  "version": "0.84.2",
   "description": "Shell completion (zsh, bash, pwsh) for the pi coding agent, distributed as a standalone CLI plus an optional pi extension that checks installation",
   "type": "module",
   "license": "MIT",
