@@ -23,8 +23,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate completions
-        run: pnpm run generate
+      - name: Build CLI and completions
+        run: pnpm run build
 
       - name: Typecheck
         run: pnpm run typecheck
@@ -32,9 +32,12 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # The drift guard requires `pi` on PATH. Install a matching version.
-      - name: Install pi CLI
-        run: pnpm add --global @earendil-works/pi-coding-agent@0.84.0
+      - name: Check spec drift against the pinned Pi
+        run: STRICT_DRIFT=1 pnpm run check:drift
 
-      - name: Check spec drift
-        run: pnpm run check:drift
+      - name: Check earlier CLI surfaces
+        run: |
+          for version in 1.0.0 1.0.4 1.5.0 1.5.1; do
+            pnpm --config.ignore-scripts=true --package="@earendil-works/pi-coding-agent@$version" dlx \
+              -c 'STRICT_DRIFT=1 node scripts/check-drift.mjs "$(command -v pi)"'
+          done

@@ -1,164 +1,137 @@
-/**
- * Drift guard for CI.
- *
- * Compares the flags declared in src/spec.ts against the flags advertised by
- * `pi --help` (and `pi <subcommand> --help`). Exits non-zero when pi's CLI
- * surface has drifted from the spec, forcing a spec bump + regeneration.
- *
- * The `pi` executable must be on PATH in the CI environment. If it is not
- * present, the script skips (exit 0) unless STRICT_DRIFT=1 is set.
- */
-
+/** Compare the selected spec with the built-in help of the pinned (or supplied) Pi CLI. */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SPEC_VERSION } from "../src/constants.ts";
-import { SUBCOMMANDS, TOP_LEVEL_FLAGS } from "../src/spec.ts";
+import { specVersionFor } from "../src/constants.ts";
+import { isSemver } from "../src/semver.ts";
+import { specFor } from "../src/spec.ts";
+import { allFlagWords } from "../src/spec-util.ts";
 
-/**
- * Resolve the pi CLI from the pinned dev dependency (not whatever is on PATH).
- * Falls back to a bare `pi` if the dependency is not installed.
- */
 function resolvePiCli() {
 	try {
-		// The main entry points at dist/index.js; the package root is two levels up.
 		const entry = import.meta.resolve("@earendil-works/pi-coding-agent");
-		const pkgRoot = dirname(dirname(fileURLToPath(entry)));
-		const pkgJson = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
-		const binRel = pkgJson.bin?.pi ?? "dist/cli.js";
-		return join(pkgRoot, binRel);
+		const root = dirname(dirname(fileURLToPath(entry)));
+		const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+		return join(root, manifest.bin.pi);
 	} catch {
 		return "pi";
 	}
 }
 
-function runPi(args) {
-	const cli = resolvePiCli();
-	if (cli === "pi") {
-		return execFileSync("pi", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
-	}
-	return execFileSync(process.execPath, [cli, ...args], {
-		encoding: "utf-8",
+const cli = process.argv[2] ?? resolvePiCli();
+const errors = [];
+
+function runPi(args, env) {
+	const js = cli.endsWith(".js");
+	return execFileSync(js ? process.execPath : cli, js ? [cli, ...args] : args, {
+		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
+		env,
 	});
 }
 
-function piHelp(args) {
+const flagPattern = /(?<![a-z0-9-])--?[a-z][a-z0-9-]*/g;
+const optionEntries = /^\s{2}(--?[a-z][a-z0-9-]*(?:,\s+--?[a-z][a-z0-9-]*)?)(?=\s|$)/gm;
+
+function flagsOnOptionLines(help) {
+	return [...help.matchAll(optionEntries)].flatMap((entry) => entry[1].match(flagPattern) ?? []);
+}
+
+function block(help, heading) {
+	return help.split(`\n${heading}:\n`)[1]?.split("\n\n")[0] ?? "";
+}
+
+function compare(label, actual, expected) {
+	const known = new Set(expected);
+	const observed = new Set(actual);
+	for (const word of observed) {
+		if (!known.has(word)) errors.push(`${label} advertises ${word}, missing from spec`);
+	}
+	for (const word of known) {
+		if (!observed.has(word)) errors.push(`${label} no longer advertises ${word}`);
+	}
+}
+
+function flagsFor(sub) {
+	// Pi accepts help on all subcommands but does not list it in their help text.
+	return allFlagWords(sub.flags ?? []).map((flag) => flag.word).filter((word) => word !== "-h" && word !== "--help");
+}
+
+function checkNested(parent, help) {
+	// Both `auth` and `mcp` print group help even when invoked with a leaf.
+	// The usage lines name the leaves and their flags; MCP `add` also has
+	// options listed separately under "Options for add".
+	const usage = new Map();
+	for (const line of help.split("\n")) {
+		const match = new RegExp(`^  pi ${parent.name} ([a-z][a-z0-9-]*)(.*)$`).exec(line);
+		if (!match) continue;
+		const set = usage.get(match[1]) ?? new Set();
+		for (const flag of match[2].match(flagPattern) ?? []) set.add(flag);
+		usage.set(match[1], set);
+	}
+
+	for (const match of help.matchAll(/^Options for ([^:\n]+):\n((?: {2}[^\n]+\n)+)/gm)) {
+		for (const name of match[1].match(/[a-z][a-z0-9-]*/g) ?? []) {
+			const flags = usage.get(name);
+			if (flags) for (const flag of flagsOnOptionLines(match[2])) flags.add(flag);
+		}
+	}
+
+	compare(`pi ${parent.name} commands`, usage.keys(), parent.subcommands.map((sub) => sub.name));
+	for (const child of parent.subcommands) {
+		compare(`pi ${parent.name} ${child.name}`, usage.get(child.name) ?? [], flagsFor(child));
+	}
+	compare(`pi ${parent.name} options`, [...flagsOnOptionLines(help), ...[...usage.values()].flatMap((flags) => [...flags])],
+		parent.subcommands.flatMap(flagsFor));
+}
+
+function check(env) {
+	let piVersion;
 	try {
-		return runPi(args);
+		piVersion = runPi(["--version"], env).trim();
 	} catch (error) {
-		return "";
-	}
-}
-
-function piAvailable() {
-	try {
-		runPi(["--version"]);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/** Extract --long flags that begin an indented line (real option entries),
- *  excluding prose mentions and mid-line example paths. */
-function extractOptionFlags(text) {
-	const flags = new Set();
-	for (const line of text.split("\n")) {
-		const match = /^\s+(--[a-z][a-z0-9-]*)/.exec(line);
-		if (match) flags.add(match[1].slice(2));
-	}
-	return flags;
-}
-
-/** Extract every --long token from text (for usage lines embedding nested flags). */
-function extractAllLongFlags(text) {
-	const flags = new Set();
-	for (const match of text.matchAll(/--[a-z][a-z0-9-]*/g)) {
-		flags.add(match[0].slice(2));
-	}
-	return flags;
-}
-
-const errors = [];
-const warnings = [];
-
-if (!piAvailable()) {
-	if (process.env.STRICT_DRIFT === "1") {
-		console.error("STRICT_DRIFT=1 but `pi` is not on PATH; cannot run drift check.");
-		process.exit(1);
-	}
-	console.log("`pi` not on PATH; skipping drift check.");
-	process.exit(0);
-}
-
-const runningPiVersion = piHelp(["--version"]).trim();
-if (runningPiVersion && runningPiVersion !== SPEC_VERSION) {
-	warnings.push(
-		`spec targets ${SPEC_VERSION} but running pi is ${runningPiVersion}. ` +
-			`If pi's CLI surface changed, bump SPEC_VERSION and regenerate.`,
-	);
-}
-
-// Top-level flags.
-const topHelp = piHelp(["--help"]);
-const helpFlags = extractOptionFlags(topHelp);
-const specFlags = new Set(TOP_LEVEL_FLAGS.map((f) => f.long).filter((x) => Boolean(x)));
-
-for (const flag of helpFlags) {
-	if (!specFlags.has(flag)) {
-		errors.push(`pi --help advertises flag --${flag} which is missing from spec.ts`);
-	}
-}
-for (const flag of specFlags) {
-	if (!helpFlags.has(flag)) {
-		// Some spec flags may be aliases or hidden; flag as warning, not error.
-		warnings.push(`spec.ts has flag --${flag} which \`pi --help\` no longer advertises`);
-	}
-}
-
-// Subcommands.
-for (const sub of SUBCOMMANDS) {
-	const help = piHelp([sub.name, "--help"]);
-	if (!help) {
-		warnings.push(`pi ${sub.name} --help produced no output`);
-		continue;
-	}
-	const subSpecFlags = new Set((sub.flags ?? []).map((f) => f.long).filter((x) => Boolean(x)));
-
-	let subHelpFlags;
-	if (sub.subcommands && sub.subcommands.length > 0) {
-		// Parent subcommands (e.g. auth) embed nested flags in usage lines.
-		subHelpFlags = extractAllLongFlags(help);
-		// Union of all nested subcommand flags.
-		for (const nested of sub.subcommands) {
-			for (const f of nested.flags ?? []) {
-				if (f.long) subSpecFlags.add(f.long);
-			}
+		if (error.code === "ENOENT" && cli === "pi" && process.env.STRICT_DRIFT !== "1") {
+			console.log("`pi` not found; skipping drift check.");
+			return;
 		}
+		throw error;
+	}
+	const version = isSemver(piVersion) && specVersionFor(piVersion);
+	if (!version) throw new Error(`No completion spec for Pi version ${piVersion}`);
+	const { flags, subcommands } = specFor(version);
+
+	const help = runPi(["--no-extensions", "--no-approve", "--help"], env);
+	const options = block(help, "Options");
+	compare("pi --help options", flagsOnOptionLines(options), allFlagWords(flags).map((flag) => flag.word));
+	compare("pi --help commands",
+		[...block(help, "Commands").matchAll(/^  pi ([a-z][a-z0-9-]*)\b/gm)].map((match) => match[1]),
+		subcommands.flatMap((sub) => [sub.name, ...(sub.aliases ?? [])]));
+
+	const exportFlag = flags.find((flag) => flag.long === "export");
+	const advertisesOutput = /^  --export <file> \[output\]/m.test(options);
+	if (advertisesOutput !== Boolean(exportFlag?.value.optionalOutput)) {
+		errors.push("pi --help and spec disagree about the optional --export output path");
+	}
+	for (const sub of subcommands) {
+		const subHelp = runPi([sub.name, "--help"], env);
+		if (sub.subcommands) checkNested(sub, subHelp);
+		else compare(`pi ${sub.name} --help`, flagsOnOptionLines(subHelp), flagsFor(sub));
+	}
+
+	if (errors.length > 0) {
+		console.error(`Drift detected between Pi ${piVersion} and spec ${version}:\n  - ${errors.join("\n  - ")}`);
+		console.error("Update src/spec.ts and the spec versions in src/constants.ts, then run `pnpm run build`.");
+		process.exitCode = 1;
 	} else {
-		subHelpFlags = extractOptionFlags(help);
-	}
-
-	for (const flag of subHelpFlags) {
-		if (!subSpecFlags.has(flag)) {
-			errors.push(`pi ${sub.name} --help advertises flag --${flag} which is missing from spec.ts`);
-		}
+		console.log(`No drift detected. Spec ${version} matches Pi ${piVersion}.`);
 	}
 }
 
-for (const message of warnings) {
-	console.warn(`warning: ${message}`);
+const agentDir = mkdtempSync(join(tmpdir(), "pi-completion-drift-"));
+try {
+	check({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" });
+} finally {
+	rmSync(agentDir, { force: true, recursive: true });
 }
-
-if (errors.length > 0) {
-	console.error(`\nDrift detected between pi CLI and spec.ts (${errors.length} error(s)):`);
-	for (const message of errors) {
-		console.error(`  - ${message}`);
-	}
-	console.error(`\nUpdate src/spec.ts, bump SPEC_VERSION in src/constants.ts, then run \`npm run generate\`.`);
-	process.exit(1);
-}
-
-console.log(`No drift detected. Spec (${SPEC_VERSION}) matches pi (${runningPiVersion}).`);

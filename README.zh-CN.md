@@ -10,6 +10,8 @@
 
 `pi-completion` 是独立的命令行工具；不需要安装可选的 pi 扩展也能使用 Shell 补全。
 
+支持 Pi **1.0.0 至 1.8.0**。工具会根据 `PATH` 上的 `pi` 可执行文件选择补全定义。
+
 ## 快速开始
 
 先全局安装该工具，再为正在使用的 Shell 执行安装命令：
@@ -35,7 +37,7 @@ pi-completion install pwsh
 
 ## 检查安装
 
-查看补全定义的版本：
+查看包内最新的补全定义版本：
 
 ```bash
 pi-completion --version
@@ -133,20 +135,20 @@ pi install npm:pi-completion
 
 ### 补全版本提醒
 
-当 pi 在交互式 TUI 模式启动时，扩展会比较已加载补全的版本与正在运行的 pi 版本。如果补全版本较旧，它会提醒你更新 `pi-completion` 并重新安装补全；如果已加载的补全目标 pi 版本较新，也会发出警告。
+当 pi 在交互式 TUI 模式启动时，扩展会检查已加载的补全是否与当前 Pi 的 CLI 匹配。CLI 未改变的版本可以共享补全定义，例如 Pi 1.7.0 和 1.8.0。补全定义过旧或面向更新的 Pi 版本时，扩展会发出提醒。
 
 版本比较使用 Shell 加载补全脚本时设置的 `PI_COMPLETION_VERSION`。它不会检查包注册表中是否有更新的发布版本。如果没有加载补全，扩展最多会在三个 pi 会话中显示安装提醒。
 
 ## 更新
 
-补全定义会跟随 pi CLI 版本。升级 pi 后，也应更新 `pi-completion` 并重新安装当前 Shell 的补全：
+Bash 和 PowerShell 会在 Shell 启动时选择补全定义。Zsh 会写入所选定义的副本，因此切换 Pi 版本后需重新运行 `pi-completion install zsh`。如果需要较新 Pi 版本的补全，请先更新 `pi-completion`：
 
 ```bash
 bun add --global pi-completion@latest
 pi-completion install bash  # 或 zsh / pwsh
 ```
 
-安装程序会拒绝安装目标 pi 版本高于当前 `pi` 可执行文件版本的补全包。若版本不匹配，请升级 pi，或安装与 pi 匹配的 `pi-completion` 版本。
+低于 1.0.0 的 Pi 版本需要较早的 `pi-completion` 发行版。如果 `PATH` 上找不到 `pi`，则使用包内最新的补全定义。
 
 ## 卸载
 

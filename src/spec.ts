@@ -8,18 +8,28 @@
  * cosmetic releases).
  */
 
-export { SPEC_VERSION } from "./constants.ts";
+import { SPEC_VERSION, type SpecVersion } from "./constants.ts";
+import { compareSemver } from "./semver.ts";
+
+export { SPEC_VERSION };
 
 /** What kind of value a flag expects, if any. */
 export type FlagValue =
 	| { type: "none" }
 	| { type: "free"; hint?: string } // arbitrary text value
 	| { type: "enum"; values: readonly string[] } // one of a fixed set
-	| { type: "file" } // a filesystem path (file or dir)
+	| { type: "file"; optionalOutput?: boolean } // a path, optionally followed by an output path
 	| { type: "dir" } // a directory path
 	| { type: "optional-value" }; // optional value (e.g. --list-models [search])
 
-export interface Flag {
+interface Availability {
+	/** First spec including this entry. Defaults to the oldest supported spec. */
+	since?: SpecVersion;
+	/** First spec no longer including this entry. */
+	until?: SpecVersion;
+}
+
+export interface Flag extends Availability {
 	/** Long form without leading dashes, e.g. "model". */
 	long?: string;
 	/** Short form without leading dash, e.g. "p". */
@@ -28,7 +38,7 @@ export interface Flag {
 	value: FlagValue;
 }
 
-export interface Subcommand {
+export interface Subcommand extends Availability {
 	name: string;
 	description: string;
 	/** Aliases treated as this subcommand (e.g. "uninstall" -> "remove"). */
@@ -42,7 +52,7 @@ export interface Subcommand {
 
 /** Flags accepted at the top level (after `pi`, before any subcommand). */
 export const TOP_LEVEL_FLAGS: readonly Flag[] = [
-	{ long: "provider", description: "Provider name (default: google)", value: { type: "free", hint: "provider" } },
+	{ long: "provider", description: "Provider to search for --model", value: { type: "free", hint: "provider" } },
 	{ long: "model", description: "Model pattern or ID", value: { type: "free", hint: "model" } },
 	{ long: "api-key", description: "API key (defaults to env vars)", value: { type: "free", hint: "key" } },
 	{ long: "system-prompt", description: "System prompt", value: { type: "free", hint: "text" } },
@@ -59,6 +69,7 @@ export const TOP_LEVEL_FLAGS: readonly Flag[] = [
 	{ long: "session-id", description: "Use exact project session ID", value: { type: "free", hint: "id" } },
 	{ long: "fork", description: "Fork specific session into a new session", value: { type: "free", hint: "path|id" } },
 	{ long: "session-dir", description: "Directory for session storage and lookup", value: { type: "dir" } },
+	{ long: "agent-dir", since: "1.7.0", description: "Config directory for settings, auth, and resources", value: { type: "dir" } },
 	{ long: "no-session", description: "Don't save session (ephemeral)", value: { type: "none" } },
 	{ long: "name", short: "n", description: "Set session display name", value: { type: "free", hint: "name" } },
 	{ long: "models", description: "Comma-separated model patterns for Ctrl+P cycling", value: { type: "free", hint: "patterns" } },
@@ -81,8 +92,9 @@ export const TOP_LEVEL_FLAGS: readonly Flag[] = [
 		description: "Set thinking level",
 		value: { type: "enum", values: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
 	},
-	{ long: "extension", short: "e", description: "Load an extension file", value: { type: "file" } },
+	{ long: "extension", short: "e", description: "Load an extension file or builtin:<name>", value: { type: "file" } },
 	{ long: "no-extensions", short: "ne", description: "Disable extension discovery", value: { type: "none" } },
+	{ long: "no-mcp", since: "1.0.4", description: "Disable built-in MCP support", value: { type: "none" } },
 	{ long: "skill", description: "Load a skill file or directory", value: { type: "file" } },
 	{ long: "no-skills", short: "ns", description: "Disable skills discovery and loading", value: { type: "none" } },
 	{ long: "prompt-template", description: "Load a prompt template file or directory", value: { type: "file" } },
@@ -91,7 +103,8 @@ export const TOP_LEVEL_FLAGS: readonly Flag[] = [
 	{ long: "use-theme", description: "Set the initial interactive theme", value: { type: "free", hint: "name[/name]" } },
 	{ long: "no-themes", description: "Disable theme discovery and loading", value: { type: "none" } },
 	{ long: "no-context-files", short: "nc", description: "Disable AGENTS.md and CLAUDE.md discovery", value: { type: "none" } },
-	{ long: "export", description: "Export session file to HTML and exit", value: { type: "file" } },
+	{ long: "export", until: "1.5.0", description: "Export session file to HTML and exit", value: { type: "file" } },
+	{ long: "export", since: "1.5.0", description: "Export session file to HTML and exit", value: { type: "file", optionalOutput: true } },
 	{ long: "list-models", description: "List available models (with optional fuzzy search)", value: { type: "optional-value" } },
 	{ long: "verbose", description: "Force verbose startup", value: { type: "none" } },
 	{ long: "tui-mode", description: "TUI mode", value: { type: "enum", values: ["regular", "fullscreen"] } },
@@ -107,6 +120,9 @@ const TRUST_FLAGS: readonly Flag[] = [
 	{ long: "approve", short: "a", description: "Trust project-local files for this command", value: { type: "none" } },
 	{ long: "no-approve", short: "na", description: "Ignore project-local files for this command", value: { type: "none" } },
 ];
+
+const HELP: Flag = { long: "help", short: "h", description: "Show help", value: { type: "none" } };
+const MCP_LOCAL: Flag = { long: "local", short: "l", description: "Use .pi/mcp.json in the current project", value: { type: "none" } };
 
 /** The full subcommand tree. */
 export const SUBCOMMANDS: readonly Subcommand[] = [
@@ -162,8 +178,27 @@ export const SUBCOMMANDS: readonly Subcommand[] = [
 	},
 	{
 		name: "auth",
-		description: "Print credentials for external clients",
+		description: "Manage or check provider credentials",
+		flags: [HELP],
 		subcommands: [
+			{
+				name: "login",
+				since: "1.5.1",
+				description: "Sign in to a model provider",
+				positional: "<provider>",
+				flags: [
+					{ long: "api-key", description: "Save an API key instead of signing in with an account", value: { type: "none" } },
+					{ long: "no-browser", description: "Sign in without opening a browser", value: { type: "none" } },
+					HELP,
+				],
+			},
+			{
+				name: "logout",
+				since: "1.5.1",
+				description: "Remove stored provider credentials",
+				positional: "<provider>",
+				flags: [HELP],
+			},
 			{
 				name: "check",
 				description: "Check provider readiness",
@@ -197,4 +232,87 @@ export const SUBCOMMANDS: readonly Subcommand[] = [
 			},
 		],
 	},
+	{
+		name: "mcp",
+		description: "Manage MCP servers",
+		flags: [HELP],
+		subcommands: [
+			{
+				name: "add",
+				description: "Add or replace an MCP server",
+				positional: "<server>",
+				flags: [
+					MCP_LOCAL,
+					{ long: "url", description: "Streamable HTTP server URL", value: { type: "free", hint: "url" } },
+					{ long: "env", description: "Environment variable for a stdio server (repeatable)", value: { type: "free", hint: "KEY=VALUE" } },
+					{ long: "cwd", description: "Working directory for a stdio server", value: { type: "dir" } },
+					{ long: "header", description: "HTTP header (repeatable)", value: { type: "free", hint: "KEY=VALUE" } },
+					{ long: "bearer-token-env-var", description: "Environment variable containing the bearer token", value: { type: "free", hint: "name" } },
+					{ long: "oauth-client-id", description: "Pre-registered OAuth client ID", value: { type: "free", hint: "id" } },
+					{ long: "oauth-client-secret", description: "OAuth client secret", value: { type: "free", hint: "secret" } },
+					{ long: "oauth-callback-port", description: "Fixed OAuth callback port", value: { type: "free", hint: "port" } },
+					{ long: "oauth-client-name", description: "Client name sent when registering", value: { type: "free", hint: "name" } },
+					{
+						long: "oauth-client-registration",
+						since: "1.5.0",
+						description: "OAuth client registration mode",
+						value: { type: "enum", values: ["auto", "cimd", "dcr"] },
+					},
+					{ long: "exposure", description: "How the server's tools are exposed", value: { type: "enum", values: ["codemode", "deferred", "direct", "hidden"] } },
+					{ long: "description", description: "What the server offers", value: { type: "free", hint: "text" } },
+					HELP,
+				],
+			},
+			{
+				name: "remove",
+				description: "Remove an MCP server",
+				positional: "<server>",
+				flags: [MCP_LOCAL, HELP],
+			},
+			{
+				name: "list",
+				description: "Show MCP server state, tools, and errors",
+				flags: [{ long: "json", description: "Print the list as JSON", value: { type: "none" } }, HELP],
+			},
+			{
+				name: "login",
+				description: "Sign in to an MCP server",
+				positional: "<server>",
+				flags: [
+					{ ...MCP_LOCAL, since: "1.5.0" },
+					{ long: "timeout", description: "Time limit for sign-in", value: { type: "free", hint: "seconds" } },
+					HELP,
+				],
+			},
+			{
+				name: "logout",
+				description: "Delete an MCP server's stored OAuth credentials",
+				positional: "<server>",
+				flags: [{ ...MCP_LOCAL, since: "1.5.0" }, HELP],
+			},
+		],
+	},
 ];
+
+function available(entry: Availability, version: SpecVersion): boolean {
+	return (!entry.since || compareSemver(version, entry.since) >= 0)
+		&& (!entry.until || compareSemver(version, entry.until) < 0);
+}
+
+export function specFor(version: SpecVersion = SPEC_VERSION): {
+	flags: Flag[];
+	subcommands: Subcommand[];
+} {
+	function filterSubcommands(subcommands: readonly Subcommand[]): Subcommand[] {
+		return subcommands.filter((sub) => available(sub, version)).map((sub) => ({
+			...sub,
+			flags: sub.flags?.filter((flag) => available(flag, version)),
+			subcommands: sub.subcommands && filterSubcommands(sub.subcommands),
+		}));
+	}
+
+	return {
+		flags: TOP_LEVEL_FLAGS.filter((flag) => available(flag, version)),
+		subcommands: filterSubcommands(SUBCOMMANDS),
+	};
+}

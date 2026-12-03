@@ -11,7 +11,8 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSy
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { PI_COMPLETION_VERSION_ENV, SPEC_VERSION } from "./constants.ts";
+import { fileURLToPath } from "node:url";
+import { MIN_PI_VERSION, PI_COMPLETION_VERSION_ENV, SPEC_VERSION, specVersionFor, type SpecVersion } from "./constants.ts";
 
 type Shell = "bash" | "zsh" | "pwsh";
 
@@ -25,8 +26,9 @@ const ARTIFACT_FILES: Record<Shell, string> = {
 const BLOCK_START = "# >>> pi-completion >>>";
 const BLOCK_END = "# <<< pi-completion <<<";
 
-function artifactPath(shell: Shell): string {
-	return new URL(`../dist/completions/${ARTIFACT_FILES[shell]}`, import.meta.url).pathname;
+function artifactPath(shell: Shell, version: SpecVersion): string {
+	const dir = version === SPEC_VERSION ? "" : `${version}/`;
+	return fileURLToPath(new URL(`../dist/completions/${dir}${ARTIFACT_FILES[shell]}`, import.meta.url));
 }
 
 function printHelp(): void {
@@ -37,10 +39,11 @@ Usage:
                                    (shell: bash | zsh | pwsh)
   pi-completion install <shell>    Install completion into your shell startup file
   pi-completion uninstall <shell>  Remove the installed completion block
-  pi-completion --version          Print spec version
+  pi-completion --version          Print newest bundled spec version
   pi-completion --help             Show this help
 
 Shells: bash, zsh, pwsh
+Selects a compatible completion spec for the pi on PATH (minimum ${MIN_PI_VERSION}).
 
 Examples:
   pi-completion zsh > "\${fpath[1]}/_pi"      # zsh (manual)
@@ -54,49 +57,26 @@ function printVersion(): void {
 	console.log(SPEC_VERSION);
 }
 
-/** Find the `pi` executable on PATH (or undefined). */
-function findPi(): string | undefined {
-	const result = spawnSync(process.platform === "win32" ? "where" : "which", ["pi"], {
-		encoding: "utf-8",
-	});
-	if (result.status !== 0) return undefined;
-	return result.stdout.trim().split(/\r?\n/)[0] || undefined;
-}
-
 /** Get the running pi version (or undefined if pi is unavailable). */
 function getPiVersion(): string | undefined {
-	const pi = findPi();
-	if (!pi) return undefined;
-	const result = spawnSync(pi, ["--version"], { encoding: "utf-8" });
+	const options = { encoding: "utf-8", timeout: 5000 } as const;
+	// Windows npm installs use pi.cmd, which cannot be spawned directly by Node.
+	const result = process.platform === "win32"
+		? spawnSync("cmd.exe", ["/d", "/s", "/c", "pi --version"], options)
+		: spawnSync("pi", ["--version"], options);
 	if (result.status !== 0) return undefined;
 	return result.stdout.trim() || undefined;
 }
 
-/** Compare two dotted versions; returns -1/0/1, or undefined if unparseable. */
-function compareVersions(a: string, b: string): number | undefined {
-	const pa = a.split(".").map(Number);
-	const pb = b.split(".").map(Number);
-	if (pa.some((n) => Number.isNaN(n)) || pb.some((n) => Number.isNaN(n))) return undefined;
-	for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-		const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-		if (diff !== 0) return diff > 0 ? 1 : -1;
+function selectedSpecVersion(): SpecVersion | undefined {
+	const piVersion = getPiVersion();
+	const version = specVersionFor(piVersion);
+	if (version === undefined) {
+		console.error(`Error: installed pi ${piVersion} is older than the minimum supported version ${MIN_PI_VERSION}. `
+			+ `Update pi first, or use a pi-completion release that supports your version.`);
+		process.exitCode = 1;
 	}
-	return 0;
-}
-
-/**
- * Guard against installing a spec that targets a newer pi than the installed
- * pi agent. Returns an error message, or undefined when allowed.
- */
-function forwardVersionError(piVersion: string | undefined): string | undefined {
-	if (!piVersion) return undefined; // cannot check; allow
-	const cmp = compareVersions(SPEC_VERSION, piVersion);
-	if (cmp === undefined) return undefined;
-	if (cmp > 0) {
-		return `pi-completion ${SPEC_VERSION} targets a newer pi than the installed ${piVersion}. ` +
-			`Update pi first, or install a matching pi-completion version.`;
-	}
-	return undefined;
+	return version;
 }
 
 /** Whether `path` exists and is writable by the current user. */
@@ -136,11 +116,11 @@ function bashBlock(): string {
 	return `${BLOCK_START}\nsource <(pi-completion bash)\n${BLOCK_END}`;
 }
 
-function zshBlock(completionDir: string): string {
+function zshBlock(completionDir: string, version: SpecVersion): string {
 	return (
 		`${BLOCK_START}\n` +
 		`fpath=("${completionDir}" $fpath)\n` +
-		`export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"\n` +
+		`export ${PI_COMPLETION_VERSION_ENV}="${version}"\n` +
 		`autoload -Uz compinit && compinit\n` +
 		`${BLOCK_END}`
 	);
@@ -154,12 +134,12 @@ function printReadOnlyBashInstructions(file: string): void {
 	console.error(`'';\n`);
 }
 
-function printReadOnlyZshInstructions(file: string, completionDir: string): void {
+function printReadOnlyZshInstructions(file: string, completionDir: string, version: SpecVersion): void {
 	console.error(`Error: ${file} is read-only (it may be managed by Home Manager).`);
 	console.error(`The completion file was written successfully. Add this manually:`);
 	console.error(`\nprograms.zsh.completionInit = ''`);
 	console.error(`  fpath=("${completionDir}" $fpath)`);
-	console.error(`  export ${PI_COMPLETION_VERSION_ENV}="${SPEC_VERSION}"`);
+	console.error(`  export ${PI_COMPLETION_VERSION_ENV}="${version}"`);
 	console.error(`  autoload -U compinit && compinit`);
 	console.error(`'';\n`);
 }
@@ -206,12 +186,8 @@ function removeManagedBlock(file: string): void {
 }
 
 function install(shell: Shell): void {
-	const aheadError = forwardVersionError(getPiVersion());
-	if (aheadError) {
-		console.error(`Error: ${aheadError}`);
-		process.exitCode = 1;
-		return;
-	}
+	const version = selectedSpecVersion();
+	if (!version) return;
 
 	if (shell === "bash") {
 		const rc = bashRcPath();
@@ -232,16 +208,16 @@ function install(shell: Shell): void {
 		const dir = writable ?? join(homedir(), ".zfunc");
 		mkdirSync(dir, { recursive: true });
 		const destination = join(dir, "_pi");
-		writeFileSync(destination, readFileSync(artifactPath("zsh"), "utf-8"));
+		writeFileSync(destination, readFileSync(artifactPath("zsh", version), "utf-8"));
 		console.log(`Installed zsh completion into ${destination}.`);
 
 		const rc = join(homedir(), ".zshrc");
 		if (!canWriteFile(rc)) {
-			printReadOnlyZshInstructions(rc, dir);
+			printReadOnlyZshInstructions(rc, dir, version);
 			process.exitCode = 1;
 			return;
 		}
-		appendManagedBlock(rc, zshBlock(dir));
+		appendManagedBlock(rc, zshBlock(dir, version));
 		console.log(`Reload with: source ${rc}`);
 	} else if (shell === "pwsh") {
 		const profile = pwshProfilePath();
@@ -262,9 +238,11 @@ function uninstall(shell: Shell): void {
 
 /** Print a completion script to stdout. */
 async function printArtifact(shell: Shell): Promise<void> {
-	const path = artifactPath(shell);
+	const version = selectedSpecVersion();
+	if (!version) return;
+	const path = artifactPath(shell, version);
 	if (!existsSync(path)) {
-		console.error(`Error: completion artifact not found at ${path}. Run \`npm run generate\`.`);
+		console.error(`Error: completion artifact not found at ${path}. Run \`pnpm run generate\`.`);
 		process.exitCode = 1;
 		return;
 	}
