@@ -5,7 +5,7 @@
 1. **A standalone CLI** (`pi-completion`, bin `dist/cli.js`) that prints/installs completion scripts.
 2. **A pi extension** (root `index.ts` shim re-exporting `src/extension.ts`) that checks installation at startup and registers the `/completion-install` slash command. The manifest (`package.json` -> `pi.extensions`) must point only at `./index.ts`; `src/extension.ts` is the implementation and must not be listed as an entry.
 
-`src/spec.ts` is the single source of truth for the pi CLI surface. The bash/zsh/pwsh generators emit `dist/completions/` from it. `SPEC_VERSION` (in `src/constants.ts`) is the pi agent version the spec was captured from; it is bumped **only when the pi CLI surface changes**.
+`src/spec.ts` is the single source of truth for the Pi CLI surface. The bash/zsh/pwsh generators emit one artifact set per distinct surface in `dist/completions/`. For Pi CLI upgrades, follow [the update-spec workflow](.pi/prompts/update-spec.md).
 
 ## Commands
 
@@ -27,11 +27,10 @@ The standalone CLI is compiled to JavaScript with `tsconfig.build.json`; Node do
 - pnpm for all package operations (no npm).
 - Tabs for indentation.
 - `src/spec.ts` + `src/constants.ts` are the only hand-edited spec inputs; everything else is derived.
-- When pi's CLI changes: update `src/spec.ts`, bump `SPEC_VERSION`, run `pnpm run generate`, commit regenerated `dist/completions/`, and `pnpm run check:drift` must pass.
 - The env var `PI_COMPLETION_VERSION` (written by `pi-completion install`) is the sole source of truth for "is completion installed"; never add a file-based fallback.
 
 ## Versioning
 
-- `SPEC_VERSION` matches the pi package version (e.g. `0.84.0`), bumped only on CLI surface changes.
-- `pi-completion install` refuses a spec newer than the installed `pi --version`.
-- The extension warns (TUI only, countdown-gated) when `PI_COMPLETION_VERSION` is missing or mismatched with the running pi version.
+- `SPEC_VERSION` records the latest CLI surface change; `TESTED_PI_VERSION` records the latest Pi release checked.
+- The installer selects the newest spec no newer than the Pi executable on `PATH`. It refuses Pi releases older than the oldest bundled spec.
+- The extension warns only in the TUI: a countdown limits missing-install reminders; version warnings account for Pi releases that share a spec.

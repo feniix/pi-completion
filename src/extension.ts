@@ -3,8 +3,8 @@
  *
  * Responsibilities:
  *  1. On startup, warn (interactive/TUI contexts only) when the pi-completion
- *     CLI is not installed, or when its spec version does not match the
- *     running pi agent version. A persisted countdown prevents nagging.
+ *     CLI is not installed, or when its spec does not match the running pi
+ *     agent's CLI surface. A persisted countdown prevents nagging.
  *  2. Register the /completion-install slash command that detects the shell,
  *     shows the install command, and prints reload instructions.
  *
@@ -17,7 +17,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, VERSION } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { EXTENSION_ID, ONBOARDING_COUNTDOWN_KEY, PI_COMPLETION_VERSION_ENV } from "./constants.ts";
+import {
+	EXTENSION_ID,
+	ONBOARDING_COUNTDOWN_KEY,
+	PI_COMPLETION_VERSION_ENV,
+	TESTED_PI_VERSION,
+	specVersionFor,
+} from "./constants.ts";
 import { compareSemver, isSemver } from "./semver.ts";
 
 const ONBOARDING_WARN_MAX = 3;
@@ -87,13 +93,13 @@ export default function piCompletionExtension(pi: ExtensionAPI): void {
 		}
 
 		if (isSemver(installed) && isSemver(VERSION)) {
-			const cmp = compareSemver(installed, VERSION);
-			if (cmp < 0) {
+			const expected = compareSemver(VERSION, TESTED_PI_VERSION) <= 0 ? specVersionFor(VERSION) ?? VERSION : VERSION;
+			if (compareSemver(installed, expected) < 0) {
 				warn(
-					`completions (${installed}) are older than pi (${VERSION}). ` +
-						`Update with: npm i -g pi-completion@latest && pi-completion install <shell>`,
+					`completions (${installed}) are older than the spec for pi ${VERSION} (${expected}). ` +
+						`Reload your shell, or update pi-completion and run pi-completion install <shell>.`,
 				);
-			} else if (cmp > 0) {
+			} else if (compareSemver(installed, VERSION) > 0) {
 				warn(
 					`completions (${installed}) target a newer pi than the running ${VERSION}. ` +
 						`Install a matching pi-completion version.`,

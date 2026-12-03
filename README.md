@@ -12,6 +12,9 @@ It adds tab completion for pi commands, options, and arguments in:
 `pi-completion` is a standalone command-line tool. You do not need to install the
 optional pi extension to use shell completion.
 
+Supports Pi **1.0.0 through 1.8.0**. The CLI selects a completion spec based on
+the `pi` executable on your `PATH`.
+
 ## Quick start
 
 Install the command globally, then configure the shell you use:
@@ -38,7 +41,7 @@ running `pi` and pressing **Tab** after a command or option.
 
 ## Check the installation
 
-Print the installed completion version with:
+Print the newest bundled completion spec version with:
 
 ```bash
 pi-completion --version
@@ -149,10 +152,10 @@ the actual installation.
 
 ### Completion version reminders
 
-When pi starts in interactive TUI mode, the extension compares the loaded
-completion version with the running pi version. If the completion is older, it
-warns you to update `pi-completion` and reinstall the completion. It also warns
-when the loaded completion targets a newer pi version.
+When pi starts in interactive TUI mode, the extension checks whether the loaded
+completion matches that Pi release's CLI. Releases with the same CLI can share
+a spec (for example, Pi 1.7.0 and 1.8.0). The extension warns when the loaded
+spec is too old or targets a newer Pi.
 
 The comparison uses `PI_COMPLETION_VERSION`, which the completion script sets
 when your shell loads it. It does not check the package registry for newer
@@ -161,17 +164,18 @@ reminder for up to three pi sessions.
 
 ## Updating
 
-Completion definitions track the pi CLI version. When pi is updated, update
-`pi-completion` as well and reinstall the completion for your shell:
+Bash and PowerShell select a spec when the shell starts. Zsh writes a copy of
+the selected spec, so rerun `pi-completion install zsh` after changing Pi
+versions. If you need completions for a newer Pi release, update
+`pi-completion` first:
 
 ```bash
 bun add --global pi-completion@latest
 pi-completion install bash  # or zsh / pwsh
 ```
 
-The installer refuses a completion package that targets a newer pi version than
-the pi executable it finds. If the versions do not match, update pi or install a
-matching `pi-completion` release.
+Pi versions older than 1.0.0 require an older `pi-completion` release. If `pi` is
+not on `PATH`, `pi-completion` uses the newest bundled spec.
 
 ## Uninstall
 

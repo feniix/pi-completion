@@ -2,7 +2,8 @@
  * Shell-agnostic helpers for generating completion scripts from the spec.
  */
 
-import { SUBCOMMANDS, TOP_LEVEL_FLAGS, type Flag, type Subcommand } from "./spec.ts";
+import type { SpecVersion } from "./constants.ts";
+import { specFor, type Flag, type Subcommand } from "./spec.ts";
 
 export interface FlatSubcommand {
 	name: string;
@@ -17,7 +18,7 @@ export interface FlatSubcommand {
 }
 
 /** Flatten the subcommand tree (including aliases) into a list with parent chains. */
-export function flattenSubcommands(): FlatSubcommand[] {
+export function flattenSubcommands(subcommands = specFor().subcommands): FlatSubcommand[] {
 	const result: FlatSubcommand[] = [];
 	function walk(subs: readonly Subcommand[], parents: string[]): void {
 		for (const sub of subs) {
@@ -35,7 +36,7 @@ export function flattenSubcommands(): FlatSubcommand[] {
 			}
 		}
 	}
-	walk(SUBCOMMANDS, []);
+	walk(subcommands, []);
 	return result;
 }
 
@@ -74,14 +75,14 @@ export function allFlagWords(flags: readonly Flag[]): CompletionWord[] {
 }
 
 /** Candidate words for all top-level flags. */
-export function topLevelFlagWords(): CompletionWord[] {
-	return allFlagWords(TOP_LEVEL_FLAGS);
+export function topLevelFlagWords(version?: SpecVersion): CompletionWord[] {
+	return allFlagWords(specFor(version).flags);
 }
 
 /** Candidate words for all subcommands and their aliases. */
-export function subcommandWords(): CompletionWord[] {
+export function subcommandWords(subcommands = specFor().subcommands): CompletionWord[] {
 	const result: CompletionWord[] = [];
-	for (const sub of flattenSubcommands()) {
+	for (const sub of flattenSubcommands(subcommands)) {
 		if (sub.parents.length > 0) continue; // only top-level subcommands
 		result.push({ word: sub.name, description: sub.description });
 		for (const alias of sub.aliases) {
@@ -129,7 +130,7 @@ export function flagShort(flag: Flag | undefined): string | undefined {
 
 /** Look up a top-level flag by its long or short form (dash-stripped). */
 export function findTopLevelFlag(token: string): Flag | undefined {
-	return TOP_LEVEL_FLAGS.find((f) => f.long === token || f.short === token);
+	return specFor().flags.find((f) => f.long === token || f.short === token);
 }
 
 /** Look up a flag within a subcommand's flags by long/short form. */
